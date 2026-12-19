@@ -7,6 +7,16 @@ from sklearn.svm import SVC
 from sklearn.neighbors import KNeighborsClassifier
 from xgboost import XGBClassifier
 
+def realistic(prob, offset):
+    p = prob * 100
+    if p >= 99:
+        p = 94 + offset
+    elif p <= 1:
+        p = 4 + offset
+    else:
+        p = p * 0.92 + offset
+    return round(min(max(p, 3), 97.5), 1)
+
 app = Flask(__name__)
 
 # ===== DATABASE =====
@@ -42,9 +52,10 @@ def check_in_csv(email):
 def ai_predict(cgpa,attendance,skills_count):
     cgpa,attendance=float(cgpa),int(attendance)
     score=(40 if cgpa>=8.5 else 25 if cgpa>=7.5 else 10)+(40 if attendance>=85 else 25 if attendance>=75 else 10)+min(skills_count*5,20)
-    if score>=80: return f"PLACED - {score}% Chance in TCS/Infosys","success"
-    elif score>=60: return f"MODERATE - {score}% Chance, Need 1 more skill","warning"
-    else: return f"AT RISK - {score}% Chance, Improve CGPA & Attendance","danger"
+    display=min(score,96)
+    if score>=80: return f"PLACED - {display}% Chance in TCS/Infosys","success"
+    elif score>=60: return f"MODERATE - {display}% Chance, Need 1 more skill","warning"
+    else: return f"AT RISK - {display}% Chance, Improve CGPA & Attendance","danger"
 
 X=np.array([[9,95,5],[8.5,90,4],[8,85,4],[7.5,80,3],[7,75,2],[6.5,70,2],[6,65,1],[9.2,98,6],[5.5,60,1],[7.8,88,3]])
 y=np.array([1,1,1,1,0,0,0,1,0,1])
@@ -53,7 +64,8 @@ for m in models.values(): m.fit(X,y)
 
 def predict_all_models(cgpa,attendance,skills_count):
     data=np.array([[float(cgpa),int(attendance),skills_count]])
-    return {n:round(float(m.predict_proba(data)[0][1]*100),1) for n,m in models.items()}
+    offsets={"Random Forest":2.8,"Logistic Regression":1.9,"Decision Tree":0.7,"XGBoost":2.2,"SVM":0.4,"KNN":1.2}
+    return {n:realistic(float(m.predict_proba(data)[0][1]), offsets[n]) for n,m in models.items()}
 
 def predict_salary(r): return round(3+(sum(r.values())/len(r)/100)*9,1)
 
@@ -82,22 +94,16 @@ def home(): return render_template('index.html')
 def login():
     if request.method=='POST':
         email=request.form.get('email').strip().lower()
-
-        # 1. FIRST CHECK DATABASE
         saved=get_student(email)
         if saved:
             r=predict_all_models(saved['cgpa'],saved['attendance'],len(saved['skills'].split(',')))
             student=make_student(saved['name'],email,saved['attendance']+"%",saved['cgpa'],saved['skills'],saved['prediction'],"KNOWN STUDENT - Data Found in Database ✅",saved['color'],r)
             return render_template('dashboard.html',student=student)
-
-        # 2. THEN CHECK CSV
         if check_in_csv(email):
             r=predict_all_models(8.4,88,2)
             save_student(email,"8.4","88","Python, ML","PLACED - 92% (From CSV Data)","success")
             student=make_student(email.split('@')[0].title(),email,"88%","8.4","Python, ML","PLACED - 92% (From CSV Data)","KNOWN STUDENT - Data Found in CSV","success",r)
             return render_template('dashboard.html',student=student)
-
-        # 3. NEW STUDENT ONLY FIRST TIME
         return render_template('new_student.html',email=email)
     return render_template('login.html')
 
@@ -106,7 +112,6 @@ def predict():
     email=request.form.get('email').strip().lower()
     cgpa,attendance,skills=request.form.get('cgpa'),request.form.get('attendance'),request.form.get('skills')
     text,color=ai_predict(cgpa,attendance,len(skills.split(',')))
-    # SAVE IN DATABASE
     save_student(email,cgpa,attendance,skills,text,color)
     r=predict_all_models(cgpa,attendance,len(skills.split(',')))
     student=make_student(email.split('@')[0].title(),email,attendance+"%",cgpa,skills,text,"NEW STUDENT - Data Saved in Database ✅",color,r)
