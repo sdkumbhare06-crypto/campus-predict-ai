@@ -3,7 +3,7 @@
 AI-powered Campus Placement Prediction System that predicts student placement chances using 6 Machine Learning models, recommends courses, companies and a 30-day improvement plan.
 
 ## 🔗 Live Demo
-https://campus-predict-ai-oqqp.onrender.com
+https://campus-predict-ai-oqgp.onrender.com/
 
 ## 👩‍💻 Developed By
 **Shital Kumbhare**
